@@ -16,14 +16,16 @@ The implied value is:
 
 ```
 TVL
-  × comparable mcap/TVL of already-tokenized peers in the snapshot
-    (category median when there are enough comps, otherwise shrunk toward the family or global median)
+  × comparable mcap/TVL of already-tokenized product peers in the snapshot
+    (CEX, bridge and liquid-staking categories are left out of the comps)
+    (category median when there are at least five comps, otherwise shrunk toward the family or global median)
+    (when that peer set is deep enough, the median is blended 50/50 with a median weighted by TVL proximity)
   × a factor from the 7-day TVL change
   × a factor from how long the protocol has run with no recorded token
   × a modest factor from how many chains it is listed on
 ```
 
-There is no hardcoded list of protocol names. Protocols that already record a token are used only as comparables, never as board rows.
+There is no hardcoded list of protocol names. Protocols that already record a token are used only as comparables, never as board rows. The detail view names the peers that entered the multiple and shows the factor product.
 
 ## Farm math (per row)
 

@@ -43,7 +43,7 @@ const board = {
   source: snapshot.source,
   floor_usd: snapshot.floor_usd,
   model:
-    "implied = TVL * comparable_mcap/tvl (shrunk toward family/global when a category has few tokenized peers) * growth(change_7d) * duration(years without a recorded token) * chain_footprint. Farm math per row: cheapest listed chain's fee class times transactions for the category family, desk hours over a 12-week window, and an illustrative reward per $1,000 if 5% of the implied value went to users pro rata to TVL. No hardcoded protocol-name list. Implied value is the model's claim, not a price and not a launch forecast.",
+    "implied = TVL * comparable_mcap/tvl * growth(change_7d) * duration(years without a recorded token) * chain_footprint. The comparable is the median mcap/TVL of already-tokenized snapshot peers, excluding CEX, bridge and liquid-staking categories. Category median when at least five peers qualify, otherwise shrunk toward the family or global median. When the peer set is deep enough, that median is blended 50/50 with a median weighted by TVL proximity. Farm math per row: cheapest listed chain's fee class times transactions for the category family, desk hours over a 12-week window, and an illustrative reward per $1,000 if 5% of the implied value went to users pro rata to TVL. No hardcoded protocol-name list. Implied value is the model's claim, not a price and not a launch forecast.",
   rows: linhas.map((l) => ({
     slug: l.slug,
     name: l.name,

@@ -26,6 +26,14 @@ export type Snapshot = {
   watchlist: string[];
 };
 
+export type Citado = {
+  name: string;
+  slug: string;
+  ratio: number;
+  tvl: number;
+  weight: number;
+};
+
 export type Fatores = {
   comparable: number;
   growth: number;
@@ -34,6 +42,14 @@ export type Fatores = {
   comps_used: number;
   comps_scope: "category" | "family" | "global" | "blend";
   years_without_token: number | null;
+  // Unweighted median of the primary peer set, before the size blend.
+  base_multiple: number;
+  // TVL-distance weighted median of the same wider set, when that set is deep enough.
+  size_multiple: number | null;
+  size_effective_n: number | null;
+  // Wider multiple a thin category was shrunk toward. Null unless scope is "blend".
+  prior_multiple: number | null;
+  cited: Citado[];
 };
 
 export type Linha = {
@@ -156,57 +172,196 @@ export function familiaDe(category: string | null): string {
   return FAMILIA[category] ?? "global";
 }
 
+export type Peer = { name: string; slug: string; tvl: number; ratio: number };
+
 export type CompTable = {
-  global: number[];
-  byCategory: Map<string, number[]>;
-  byFamily: Map<string, number[]>;
+  global: Peer[];
+  byCategory: Map<string, Peer[]>;
+  byFamily: Map<string, Peer[]>;
 };
 
 export function montarComparaveis(snapshot: Snapshot): CompTable {
-  const byCategory = new Map<string, number[]>();
-  const byFamily = new Map<string, number[]>();
-  const global: number[] = [];
+  const byCategory = new Map<string, Peer[]>();
+  const byFamily = new Map<string, Peer[]>();
+  const global: Peer[] = [];
   for (const p of snapshot.protocols) {
     if (!recordsAToken(p)) continue;
+    // Same exclusion as the board: CEX, bridge and liquid-staking TVL is customer
+    // balances or the underlying asset, so mcap/TVL is not a like-for-like multiple.
+    if (p.category != null && CATEGORIAS_EXCLUIDAS.has(p.category)) continue;
+    if (nomeExcluido(p.name)) continue;
     const tvl = p.tvl_usd;
     const mcap = p.mcap_usd;
     if (!tvl || tvl <= 0 || mcap == null || mcap <= 0) continue;
     const r = mcap / tvl;
     if (r < 0.02 || r > 20) continue;
+    const peer: Peer = { name: p.name, slug: p.slug, tvl, ratio: r };
     const cat = p.category ?? "(none)";
     const fam = familiaDe(p.category);
-    global.push(r);
-    (byCategory.get(cat) ?? (byCategory.set(cat, []), byCategory.get(cat)!)).push(r);
-    (byFamily.get(fam) ?? (byFamily.set(fam, []), byFamily.get(fam)!)).push(r);
+    global.push(peer);
+    (byCategory.get(cat) ?? (byCategory.set(cat, []), byCategory.get(cat)!)).push(peer);
+    (byFamily.get(fam) ?? (byFamily.set(fam, []), byFamily.get(fam)!)).push(peer);
   }
   return { global, byCategory, byFamily };
 }
 
+function medianRatios(xs: Peer[]): number {
+  return median(xs.map((p) => p.ratio));
+}
+
+// Weight falls by half-life each time TVL is 8× away, so a giant is not priced
+// off a crowd of tiny peers and a thin band cannot erase the wider median.
+function pesoTvl(peerTvl: number, targetTvl: number): number {
+  if (!(peerTvl > 0) || !(targetTvl > 0)) return 0;
+  return Math.exp(-Math.abs(Math.log(peerTvl / targetTvl)) / Math.log(8));
+}
+
+function citar(peers: Peer[], targetTvl: number, limit: number): Citado[] {
+  const seen = new Set<string>();
+  const rows: Citado[] = [];
+  for (const p of peers) {
+    if (seen.has(p.slug)) continue;
+    seen.add(p.slug);
+    rows.push({
+      name: p.name,
+      slug: p.slug,
+      ratio: p.ratio,
+      tvl: p.tvl,
+      weight: Math.round(pesoTvl(p.tvl, targetTvl) * 100) / 100,
+    });
+  }
+  return rows.sort((a, b) => b.weight - a.weight || b.tvl - a.tvl).slice(0, limit);
+}
+
+// Thin categories must still name their own peers, then the wider peers they were shrunk toward.
+function citarMistura(must: Peer[], extra: Peer[], targetTvl: number, limit: number): Citado[] {
+  const primary = citar(must, targetTvl, limit);
+  if (primary.length >= limit) return primary;
+  const seen = new Set(primary.map((c) => c.slug));
+  const rest = citar(
+    extra.filter((p) => !seen.has(p.slug)),
+    targetTvl,
+    limit - primary.length,
+  );
+  return primary.concat(rest);
+}
+
+function medianaPonderada(peers: Peer[], targetTvl: number): { median: number; effectiveN: number } | null {
+  if (peers.length === 0 || !(targetTvl > 0)) return null;
+  const rows = peers.map((p) => ({ ratio: p.ratio, w: pesoTvl(p.tvl, targetTvl) }));
+  const sw = rows.reduce((s, p) => s + p.w, 0);
+  const sumsq = rows.reduce((s, p) => s + p.w * p.w, 0);
+  if (!(sw > 0) || !(sumsq > 0)) return null;
+  const sorted = [...rows].sort((a, b) => a.ratio - b.ratio);
+  let acc = 0;
+  let med = sorted[sorted.length - 1].ratio;
+  for (const p of sorted) {
+    acc += p.w;
+    if (acc >= sw / 2) {
+      med = p.ratio;
+      break;
+    }
+  }
+  return { median: med, effectiveN: (sw * sw) / sumsq };
+}
+
+function multiploComTamanho(peers: Peer[], targetTvl: number, fallback: number): {
+  plain: number;
+  applied: number;
+  size: number | null;
+  sizeN: number | null;
+} {
+  if (peers.length === 0) {
+    return { plain: fallback, applied: fallback, size: null, sizeN: null };
+  }
+  const plain = medianRatios(peers);
+  const sized = medianaPonderada(peers, targetTvl);
+  if (sized && sized.effectiveN >= 5 && peers.length >= 5) {
+    return {
+      plain,
+      applied: (plain + sized.median) / 2,
+      size: sized.median,
+      sizeN: sized.effectiveN,
+    };
+  }
+  return { plain, applied: plain, size: null, sizeN: null };
+}
+
 export function comparavel(
   category: string | null,
+  tvl: number,
   comps: CompTable,
-): { value: number; n: number; scope: Fatores["comps_scope"] } {
-  const globalMed = comps.global.length ? median(comps.global) : 0.25;
+): {
+  value: number;
+  n: number;
+  scope: Fatores["comps_scope"];
+  base: number;
+  size: number | null;
+  sizeN: number | null;
+  prior: number | null;
+  cited: Citado[];
+} {
+  const globalStat = multiploComTamanho(comps.global, tvl, 0.25);
+  const globalMed = globalStat.applied;
   const catKey = category ?? "(none)";
   const cat = comps.byCategory.get(catKey) ?? [];
   const fam = comps.byFamily.get(familiaDe(category)) ?? [];
-  const famMed = fam.length >= 5 ? median(fam) : globalMed;
+  const famStat = fam.length >= 5 ? multiploComTamanho(fam, tvl, globalMed) : null;
+  const famMed = famStat ? famStat.applied : globalMed;
   if (cat.length >= 5) {
-    return { value: clamp(median(cat), 0.05, 6), n: cat.length, scope: "category" };
+    const stat = multiploComTamanho(cat, tvl, globalMed);
+    return {
+      value: clamp(stat.applied, 0.05, 6),
+      n: cat.length,
+      scope: "category",
+      base: stat.plain,
+      size: stat.size,
+      sizeN: stat.sizeN,
+      prior: null,
+      cited: citar(cat, tvl, 4),
+    };
   }
   if (cat.length >= 2) {
-    const cMed = median(cat);
+    const cMed = medianRatios(cat);
     const blended = (cat.length * cMed + 5 * famMed) / (cat.length + 5);
-    return { value: clamp(blended, 0.05, 6), n: cat.length, scope: "blend" };
+    const anchorPool = fam.length >= 5 ? fam : comps.global;
+    return {
+      value: clamp(blended, 0.05, 6),
+      n: cat.length,
+      scope: "blend",
+      base: cMed,
+      size: famStat?.size ?? globalStat.size,
+      sizeN: famStat?.sizeN ?? globalStat.sizeN,
+      prior: famMed,
+      cited: citarMistura(cat, anchorPool, tvl, 5),
+    };
   }
-  if (fam.length >= 5) {
-    return { value: clamp(famMed, 0.05, 6), n: fam.length, scope: "family" };
+  if (famStat) {
+    return {
+      value: clamp(famStat.applied, 0.05, 6),
+      n: fam.length,
+      scope: "family",
+      base: famStat.plain,
+      size: famStat.size,
+      sizeN: famStat.sizeN,
+      prior: null,
+      cited: citar(fam, tvl, 4),
+    };
   }
-  return { value: clamp(globalMed, 0.05, 6), n: comps.global.length, scope: "global" };
+  return {
+    value: clamp(globalStat.applied, 0.05, 6),
+    n: comps.global.length,
+    scope: "global",
+    base: globalStat.plain,
+    size: globalStat.size,
+    sizeN: globalStat.sizeN,
+    prior: null,
+    cited: citar(comps.global, tvl, 4),
+  };
 }
 
 export function fatoresDe(p: Protocolo, asOf: string, comps: CompTable): Fatores {
-  const cmp = comparavel(p.category, comps);
+  const cmp = comparavel(p.category, p.tvl_usd, comps);
   const growthRaw = p.change_7d == null ? 0 : clamp(p.change_7d, -50, 200);
   const growth = 1 + (growthRaw / 100) * 0.4;
   const years = anosSemToken(p.listed_at, asOf);
@@ -221,6 +376,11 @@ export function fatoresDe(p: Protocolo, asOf: string, comps: CompTable): Fatores
     comps_used: cmp.n,
     comps_scope: cmp.scope,
     years_without_token: years,
+    base_multiple: cmp.base,
+    size_multiple: cmp.size,
+    size_effective_n: cmp.sizeN,
+    prior_multiple: cmp.prior,
+    cited: cmp.cited,
   };
 }
 
@@ -309,19 +469,46 @@ export function passosFarm(p: Protocolo, asOf: string, fatores: Fatores, implied
   return steps;
 }
 
+function nomesCitados(cited: Citado[]): string {
+  if (!cited.length) return "no peer cleared the comparable filters";
+  return cited
+    .map((c) => `${c.name} at ${c.ratio.toFixed(2)}× on $${Math.trunc(c.tvl).toLocaleString("en-US")} TVL (proximity ${c.weight.toFixed(2)})`)
+    .join("; ");
+}
+
 export function porques(p: Protocolo, fatores: Fatores, implied: number): string[] {
   const chg = p.change_7d == null ? "not reported (factor 1.00)" : `${p.change_7d.toFixed(2)}%`;
   const years =
     fatores.years_without_token == null
       ? "unknown listing date (duration factor uses 0 years)"
       : `${fatores.years_without_token.toFixed(2)} years without a recorded token`;
+  const tvl = Math.trunc(p.tvl_usd).toLocaleString("en-US");
+  let multiple: string;
+  if (fatores.comps_scope === "blend" && fatores.prior_multiple != null) {
+    multiple =
+      `Only ${fatores.comps_used} already-tokenized peers share this category (unweighted median ${fatores.base_multiple.toFixed(3)}). ` +
+      `That median is shrunk toward ${fatores.prior_multiple.toFixed(3)}, the size-aware family or global multiple. Applied comparable: ${fatores.comparable.toFixed(3)}.`;
+  } else if (fatores.size_multiple != null) {
+    multiple =
+      `Unweighted ${fatores.comps_scope} median ${fatores.base_multiple.toFixed(3)} from ${fatores.comps_used} peers, ` +
+      `blended 50/50 with a TVL-distance weighted median of ${fatores.size_multiple.toFixed(3)} ` +
+      `(${fatores.size_effective_n!.toFixed(1)} effective peers). Applied comparable: ${fatores.comparable.toFixed(3)}.`;
+  } else {
+    multiple =
+      `Comparable ${fatores.comparable.toFixed(3)} is the unweighted ${fatores.comps_scope} median of ${fatores.comps_used} peers. ` +
+      `Size weighting was not applied because that peer set is thinner than 5 effective observations.`;
+  }
+  const product =
+    `$${tvl} × ${fatores.comparable.toFixed(3)} × ${fatores.growth.toFixed(3)} × ${fatores.duration.toFixed(3)} × ${fatores.footprint.toFixed(3)} ` +
+    `= $${implied.toLocaleString("en-US")}.`;
   return [
-    `Start from TVL $${Math.trunc(p.tvl_usd).toLocaleString("en-US")} as of the sealed snapshot.`,
-    `Apply a comparable mcap/TVL multiple of ${fatores.comparable.toFixed(3)} from ${fatores.comps_used} already-tokenized snapshot peers (${fatores.comps_scope} scope), shrunk toward the family or global median when a category has few comps.`,
+    `Start from TVL $${tvl} as of the sealed snapshot. Comparables are other snapshot protocols that already record a token, excluding CEX, bridge and liquid-staking categories.`,
+    multiple,
+    `Peers used, closest in TVL first: ${nomesCitados(fatores.cited)}.`,
     `Adjust for 7-day TVL change ${chg} with factor ${fatores.growth.toFixed(3)} (clamped change, 0.4 weight).`,
     `Adjust for how long the protocol has run with no recorded token: ${years}, factor ${fatores.duration.toFixed(3)} (0.16 per year, capped at 7).`,
     `Apply a modest chain-footprint factor ${fatores.footprint.toFixed(3)} from ${p.chains.length} listed chain(s).`,
-    `Resulting implied value: $${implied.toLocaleString("en-US")}. This is the model's claim, not a market price and not a prediction that a token will launch.`,
+    `Worked product: ${product} This is the model's claim, not a market price and not a prediction that a token will launch.`,
   ];
 }
 

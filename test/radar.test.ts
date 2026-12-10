@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { montarLinhas, type Snapshot } from "../lib/modelo.ts";
+import { montarLinhas, CATEGORIAS_EXCLUIDAS, type Snapshot } from "../lib/modelo.ts";
 import { planoFarm, tierDe, GAS_USD } from "../lib/farm.ts";
 
 const snap = JSON.parse(readFileSync(new URL("../input/snapshot.json", import.meta.url), "utf8")) as Snapshot;
@@ -38,6 +38,31 @@ test("farm plan picks the cheapest listed chain and has consistent numbers", () 
   assert.ok((eth.breakeven_deposit_usd ?? 0) > (f.breakeven_deposit_usd ?? 0));
   assert.equal(tierDe("Ethereum"), "ethereum-l1");
   assert.ok(GAS_USD["solana-class"][1] < GAS_USD["ethereum-l1"][0]);
+});
+
+test("implied value is the factor product, and cited peers are real snapshot protocols", () => {
+  const bySlug = new Map(snap.protocols.map((p) => [p.slug, p]));
+  for (const l of linhas) {
+    const product = Math.max(
+      1,
+      Math.round(
+        Math.trunc(l.tvl_usd) *
+          l.factors.comparable *
+          l.factors.growth *
+          l.factors.duration *
+          l.factors.footprint,
+      ),
+    );
+    assert.equal(l.implied_value_usd, product, l.slug);
+    assert.ok(l.why.some((w) => w.includes("×")), l.slug);
+    assert.ok(l.factors.cited.length > 0, l.slug);
+    for (const c of l.factors.cited) {
+      const p = bySlug.get(c.slug);
+      assert.ok(p, c.slug);
+      assert.equal(p.name, c.name);
+      assert.ok(p.category == null || !CATEGORIAS_EXCLUIDAS.has(p.category), c.slug);
+    }
+  }
 });
 
 test("model has no hardcoded protocol names from the snapshot", () => {
