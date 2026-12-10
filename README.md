@@ -1,6 +1,8 @@
 # Token Launch Radar
 
 [![make.fun · token-radar-01](https://make.fun/badge/token-radar-01.svg)](https://make.fun/bounty/token-radar-01)
+[![rank](https://make.fun/badge/token-radar-01/modsuperagi/token-radar-entrega/rank.svg)](https://make.fun/bounty/token-radar-01)
+[![reward](https://make.fun/badge/token-radar-01/modsuperagi/token-radar-entrega/reward.svg)](https://make.fun/bounty/token-radar-01)
 
 A dashboard that reads a sealed snapshot of protocols tracked by DefiLlama, ranks those that still record no token, and shows a text-only farm plan for each one. It was built for make.fun's "Build the best token launch radar" bounty.
 
