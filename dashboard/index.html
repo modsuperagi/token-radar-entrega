@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Token Launch Radar</title>
+    <link rel="stylesheet" href="app.css" />
+  </head>
+  <body>
+    <header class="hero">
+      <p class="brand">TOKEN LAUNCH RADAR</p>
+      <h1>Pre-token protocols, ranked by a snapshot-only implied value</h1>
+      <p id="meta" class="meta">Loading board…</p>
+      <p class="note">Implied value is this model's claim from the sealed snapshot. It is not a market price and it does not forecast whether or when a token will launch.</p>
+    </header>
+    <section class="filters" aria-label="Filters">
+      <label>Search <input id="q" type="search" placeholder="name, slug, category, chain" /></label>
+      <label>Category <select id="cat"><option value="">All</option></select></label>
+      <label>Chain <select id="chain"><option value="">All</option></select></label>
+      <label>Min value <input id="minv" type="number" min="0" step="1" /></label>
+      <label>Max value <input id="maxv" type="number" min="0" step="1" /></label>
+      <label>Max farm fees <select id="maxgas"><option value="">Any</option><option value="1">Under $1</option><option value="10">Under $10</option><option value="100">Under $100</option></select></label>
+      <label class="chk"><input id="watch" type="checkbox" /> Watchlist only</label>
+    </section>
+    <main class="layout">
+      <section class="board">
+        <div class="head">
+          <h2>Board</h2>
+          <p id="count" class="count"></p>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th data-k="rank">Rank</th>
+                <th data-k="name">Protocol</th>
+                <th data-k="implied_value_usd">Implied value</th>
+                <th data-k="tvl_usd">TVL</th>
+                <th data-k="change_7d">7d</th>
+                <th data-k="farm_gas_high">Farm fees</th>
+                <th data-k="farm_net">Net / $1k</th>
+                <th data-k="category">Category</th>
+              </tr>
+            </thead>
+            <tbody id="rows"></tbody>
+          </table>
+        </div>
+      </section>
+      <aside id="detail" class="detail">
+        <h2>Protocol detail</h2>
+        <p class="empty">Select a row to see why it ranks here and the farm plan (text only).</p>
+      </aside>
+    </main>
+    <script src="zdata.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>

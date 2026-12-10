@@ -1,0 +1,11 @@
+{
+  "name": "token-launch-radar",
+  "private": true,
+  "type": "module",
+  "description": "Token launch radar: ranks pre-token protocols from a sealed DefiLlama snapshot. Not a submission by itself.",
+  "scripts": {
+    "radar": "node --experimental-strip-types main.ts --input input/snapshot.json",
+    "gate": "node --experimental-strip-types scripts/validar-gate.ts out input/snapshot.json vendor/makefun-board.ts",
+    "test": "node --experimental-strip-types --test test/radar.test.ts"
+  }
+}
