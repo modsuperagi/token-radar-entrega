@@ -7,21 +7,39 @@
     <link rel="stylesheet" href="app.css" />
   </head>
   <body>
+    <!-- Why this page exists: a reader opens a tokenless protocol's ranking and
+         wants two answers — "why does it sit here?" and "what would the first
+         step even cost?". Everything below is rendered from zdata.js offline;
+         no request leaves this page. The ids are the contract app.js binds to. -->
     <header class="hero">
       <p class="brand">TOKEN LAUNCH RADAR</p>
       <h1>Pre-token protocols, ranked by a snapshot-only implied value</h1>
       <p id="meta" class="meta">Loading board…</p>
-      <p class="note">Implied value is this model's claim from the sealed snapshot. It is not a market price and it does not forecast whether or when a token will launch.</p>
+      <p class="note">
+        Implied value is this model's claim from the sealed snapshot. It is not a
+        market price and it does not forecast whether or when a token will launch.
+        Farm figures are illustrations, not advice.
+      </p>
     </header>
+
     <section class="filters" aria-label="Filters">
       <label>Search <input id="q" type="search" placeholder="name, slug, category, chain" /></label>
       <label>Category <select id="cat"><option value="">All</option></select></label>
       <label>Chain <select id="chain"><option value="">All</option></select></label>
       <label>Min value <input id="minv" type="number" min="0" step="1" /></label>
       <label>Max value <input id="maxv" type="number" min="0" step="1" /></label>
-      <label>Max farm fees <select id="maxgas"><option value="">Any</option><option value="1">Under $1</option><option value="10">Under $10</option><option value="100">Under $100</option></select></label>
+      <label>
+        Max farm fees
+        <select id="maxgas">
+          <option value="">Any</option>
+          <option value="1">Under $1</option>
+          <option value="10">Under $10</option>
+          <option value="100">Under $100</option>
+        </select>
+      </label>
       <label class="chk"><input id="watch" type="checkbox" /> Watchlist only</label>
     </section>
+
     <main class="layout">
       <section class="board">
         <div class="head">
@@ -46,11 +64,14 @@
           </table>
         </div>
       </section>
+
       <aside id="detail" class="detail">
         <h2>Protocol detail</h2>
         <p class="empty">Select a row to see why it ranks here and the farm plan (text only).</p>
       </aside>
     </main>
+
+    <!-- Data first, then the view that renders it. -->
     <script src="zdata.js"></script>
     <script src="app.js"></script>
   </body>
